@@ -1,3 +1,4 @@
+import "./assets/style.css";
 import { createApp } from "vue";
 
 // Include only the UI matching the native commands in this build.

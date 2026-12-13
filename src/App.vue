@@ -43,7 +43,6 @@
 </template>
 
 <script setup lang="ts">
-import "./assets/style.css";
 import DragFile from "./components/DragFile.vue";
 import MusicDetails from "./components/MusicDetails.vue";
 import PlayButton from "./components/PlayButton.vue";

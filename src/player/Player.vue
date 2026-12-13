@@ -1,30 +1,32 @@
 <script setup lang="ts">
-import "./glass.css";
-import { computed, onMounted, ref, shallowRef } from "vue";
+import { decodeFile, time, type Score } from "./score";
+import { Button } from "@/components/ui/button";
+import { Slider } from "@/components/ui/slider";
 import {
-  FolderOpen,
-  Play,
-  Pause,
-  Minus,
-  X,
-  Minimize2,
-  Maximize2,
-  Repeat1,
-  Repeat,
   ChevronLeft,
+  FolderOpen,
   Info,
+  Maximize2,
+  Minimize2,
+  Minus,
+  Pause,
   Pin,
   PinOff,
+  Play,
+  Repeat,
+  Repeat1,
+  X,
 } from "@lucide/vue";
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import {
+  currentMonitor,
   getCurrentWindow,
   LogicalSize,
   PhysicalPosition,
-  currentMonitor,
 } from "@tauri-apps/api/window";
-import { listen } from "@tauri-apps/api/event";
-import { decodeFile, time, type Score } from "./score";
+import { computed, onMounted, ref, shallowRef } from "vue";
+
 const native = isTauri(),
   win = native ? getCurrentWindow() : null;
 const sheet = shallowRef<Score>(),
@@ -46,6 +48,7 @@ let timer = 0,
   epoch = 0,
   loading = 0;
 let queue = Promise.resolve();
+
 function notify(s: string) {
   toast.value = s;
   clearTimeout(timer);
@@ -170,7 +173,46 @@ function draw() {
     );
 }
 setInterval(draw, 32);
+
+const sliderValue = computed<number[]>({
+  get: () => [pos.value],
+  set: (value) => {
+    if (value.length) pos.value = value[0];
+  },
+});
+let scrubbing = false,
+  resume = false;
+function beginScrub() {
+  scrubbing = true;
+  resume = playing.value;
+  if (playing.value) pause();
+}
+function endScrub() {
+  if (!scrubbing) return;
+  scrubbing = false;
+  if (resume && pos.value < d.value) start();
+  resume = false;
+}
+function sliderKey(e: KeyboardEvent) {
+  const target =
+    e.key === "Home"
+      ? 0
+      : e.key === "End"
+        ? d.value
+        : e.key === "ArrowLeft"
+          ? pos.value - 5000
+          : e.key === "ArrowRight"
+            ? pos.value + 5000
+            : null;
+  if (target === null) return;
+  e.preventDefault();
+  e.stopPropagation();
+  seek(target);
+}
+
 onMounted(async () => {
+  window.addEventListener("pointerup", endScrub);
+  window.addEventListener("pointercancel", endScrub);
   if (native) {
     await listen<{ id: number; ms: number; reason: string; sent: number }>(
       "transport",
@@ -211,16 +253,30 @@ onMounted(async () => {
       return;
     }
     if (e.ctrlKey) return;
+    const el = e.target instanceof HTMLElement ? e.target : null;
+    if (el?.closest('[data-slot="slider"]')) return;
     if (e.key === "Escape") {
       if (detail.value) detail.value = false;
       else pause();
     }
-    if (e.code === "Space") {
+    if (e.code === "Space" && !el?.closest("button")) {
       e.preventDefault();
       toggle();
     }
-    if (sheet.value && e.key === "ArrowLeft") seek(pos.value - 5000);
-    if (sheet.value && e.key === "ArrowRight") seek(pos.value + 5000);
+    if (!sheet.value) return;
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      seek(pos.value - 5000);
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      seek(pos.value + 5000);
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      seek(0);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      seek(d.value);
+    }
   });
 });
 async function collapse() {
@@ -261,35 +317,77 @@ async function pin() {
   await win?.setAlwaysOnTop(!pinned.value);
   pinned.value = !pinned.value;
 }
-const hint = ref(-1),
-  scrub = ref(false);
-let resume = false;
-function at(e: PointerEvent) {
-  const rect = (e.currentTarget as Element).getBoundingClientRect();
-  return (
-    Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) * d.value
-  );
-}
-function pointer(e: PointerEvent) {
-  hint.value = at(e);
-  if (e.type === "pointerdown") {
-    (e.currentTarget as Element).setPointerCapture(e.pointerId);
-    scrub.value = true;
-    resume = playing.value;
-    pause();
-  }
-  if (scrub.value) pos.value = hint.value;
-  if (scrub.value && (e.type === "pointerup" || e.type === "pointercancel")) {
-    scrub.value = false;
-    hint.value = -1;
-    if (resume && e.type === "pointerup" && pos.value < d.value) start();
-    resume = false;
-  }
-}
 </script>
+
 <template>
   <main
-    :class="{ mini, drag }"
+    v-if="mini"
+    :class="[
+      'relative grid h-screen w-screen select-none grid-cols-[1fr_34px_52px] items-center gap-1 rounded-md border border-border/60 bg-background/75 px-1.5 py-0.5 text-foreground',
+      drag && 'ring-2 ring-slate-400',
+    ]"
+    @dragover.prevent="drag = true"
+    @dragleave.prevent="drag = false"
+    @drop.prevent="load($event.dataTransfer?.files[0])"
+    @contextmenu.prevent
+  >
+    <div
+      class="flex min-w-0 flex-col justify-center gap-1 px-1"
+      data-tauri-drag-region
+    >
+      <span class="pointer-events-none truncate text-[11px] font-semibold">
+        {{ sheet?.title }}
+      </span>
+      <Slider
+        v-model="sliderValue"
+        :max="d"
+        :step="1"
+        class="[&_[data-slot=slider-thumb]]:size-2.5 [&_[data-slot=slider-track]]:h-1"
+        @pointerdown="beginScrub"
+        @keydown.capture="sliderKey"
+      />
+    </div>
+    <Button
+      variant="outline"
+      size="icon-sm"
+      class="size-8 justify-self-center"
+      @click="toggle"
+      :title="(playing ? '暂停' : '游戏弹奏') + ' · Ctrl + Alt + P'"
+    >
+      <Pause v-if="playing" /><Play v-else />
+    </Button>
+    <div class="flex items-center justify-end gap-0.5">
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        class="size-6"
+        @click="collapse"
+        title="展开"
+      >
+        <Maximize2 />
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        class="size-6"
+        @click="hide"
+        title="隐藏到托盘 · Ctrl + Alt + H"
+      >
+        <Minus />
+      </Button>
+    </div>
+    <div
+      v-if="toast"
+      class="pointer-events-none absolute inset-1 grid place-items-center rounded-md border border-border bg-card/95 text-center text-[10px]"
+      role="status"
+    >
+      {{ toast }}
+    </div>
+  </main>
+
+  <main
+    v-else
+    class="relative flex h-screen w-screen select-none flex-col overflow-hidden rounded-md border border-border/60 bg-background/75 text-foreground"
     @dragover.prevent="drag = true"
     @dragleave.prevent="drag = false"
     @drop.prevent="load($event.dataTransfer?.files[0])"
@@ -306,122 +404,206 @@ function pointer(e: PointerEvent) {
         ($event.target as HTMLInputElement).value = '';
       "
     />
-    <header data-tauri-drag-region>
-      <button
-        v-if="!mini"
+    <header
+      data-tauri-drag-region
+      class="flex h-8 shrink-0 items-center gap-0.5 border-b border-gray-600 px-1"
+    >
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        class="size-7"
         @click="detail = !detail"
         :title="detail ? '返回' : '曲目信息及快捷键'"
       >
         <ChevronLeft v-if="detail" /><Info v-else />
-      </button>
-      <template v-if="sheet && !mini && !detail">
-        <button class="speed" @click="changeSpeed" title="切换倍速">
+      </Button>
+      <template v-if="sheet && !detail">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          class="h-7 w-10 text-xs tabular-nums"
+          @click="changeSpeed"
+          title="切换倍速"
+        >
           {{ speed }}×
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          class="size-7"
+          :class="{ 'bg-accent text-accent-foreground': repeat }"
           @click="repeat = !repeat"
-          :class="{ selected: repeat }"
           :title="repeat ? '取消单曲循环' : '单曲循环'"
         >
           <Repeat1 v-if="repeat" /><Repeat v-else />
-        </button>
+        </Button>
       </template>
-      <div class="name" data-tauri-drag-region>
-        <b v-if="mini">{{ sheet?.title }}</b>
-        <b v-else-if="detail">曲目信息及快捷键</b>
-        <b v-else-if="!sheet">LightMeetsPiano</b>
+      <div class="flex min-w-0 flex-1 items-center px-1" data-tauri-drag-region>
+        <span
+          v-if="detail || !sheet"
+          class="pointer-events-none truncate text-[13px] font-semibold"
+        >
+          {{ detail ? "曲目信息及快捷键" : "LightMeetsPiano" }}
+        </span>
       </div>
-      <button v-if="!mini" @click="pin" :title="pinned ? '取消置顶' : '置顶'">
-        <Pin v-if="pinned" class="inkfill" /><PinOff v-else />
-      </button>
-      <button
-        v-if="sheet"
-        class="fold"
-        @click="collapse"
-        :title="mini ? '展开' : '收成窄条'"
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        class="size-7"
+        @click="pin"
+        :title="pinned ? '取消置顶' : '置顶'"
       >
-        <Maximize2 v-if="mini" /><Minimize2 v-else />
-      </button>
-      <button @click="hide" title="隐藏到托盘 · Ctrl + Alt + H">
+        <Pin v-if="pinned" class="fill-current" /><PinOff v-else />
+      </Button>
+      <Button
+        v-if="sheet"
+        variant="ghost"
+        size="icon-sm"
+        class="size-7"
+        @click="collapse"
+        title="收成窄条"
+      >
+        <Minimize2 />
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        class="size-7"
+        @click="hide"
+        title="隐藏到托盘 · Ctrl + Alt + H"
+      >
         <Minus />
-      </button>
-      <button v-if="!mini" @click="close" title="退出"><X /></button>
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        class="size-7"
+        @click="close"
+        title="退出"
+      >
+        <X />
+      </Button>
     </header>
-    <section v-if="detail" class="info">
-      <strong>{{ sheet?.title || "LightMeetsPiano" }}</strong>
-      <div v-if="sheet">本次已发送 {{ sent }} 次按键</div>
-      <div v-else>拖动标题移动窗口</div>
-      <div>打开琴谱 <kbd>Ctrl + O</kbd></div>
-      <div>隐藏 / 唤回 <kbd>Ctrl + Alt + H</kbd></div>
-      <div>播放 / 暂停 <kbd>Ctrl + Alt + P</kbd></div>
+
+    <section
+      v-if="detail"
+      class="m-2 flex min-h-0 flex-1 flex-col justify-center gap-1 rounded-md border-2 border-slate-400/70 p-2 text-[13px]"
+    >
+      <strong class="truncate">{{ sheet?.title || "LightMeetsPiano" }}</strong>
+      <p class="text-muted-foreground">
+        {{ sheet ? `本次已发送 ${sent} 次按键` : "拖动标题移动窗口" }}
+      </p>
+      <div class="flex items-center justify-between gap-2">
+        <span>打开琴谱</span>
+        <kbd
+          class="rounded border border-border px-1.5 text-[11px] text-muted-foreground"
+          >Ctrl + O</kbd
+        >
+      </div>
+      <div class="flex items-center justify-between gap-2">
+        <span>隐藏 / 唤回</span>
+        <kbd
+          class="rounded border border-border px-1.5 text-[11px] text-muted-foreground"
+          >Ctrl + Alt + H</kbd
+        >
+      </div>
+      <div class="flex items-center justify-between gap-2">
+        <span>播放 / 暂停</span>
+        <kbd
+          class="rounded border border-border px-1.5 text-[11px] text-muted-foreground"
+          >Ctrl + Alt + P</kbd
+        >
+      </div>
     </section>
-    <section v-else-if="!sheet" class="empty">
-      <button
-        class="import"
-        title="打开琴谱 · Ctrl + O"
-        @click="chooseScore"
+
+    <section
+      v-else-if="!sheet"
+      class="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-2"
+    >
+      <Button
+        variant="outline"
+        class="h-9 border-2 border-slate-400! px-4"
         :disabled="picking"
+        @click="chooseScore"
+        title="打开琴谱 · Ctrl + O"
       >
         <FolderOpen />打开琴谱
-      </button>
-      <span>拖入 TXT / JSON 琴谱，或按 Ctrl + O</span>
+      </Button>
+      <span class="text-xs text-muted-foreground"
+        >拖入 TXT / JSON 琴谱，或按 Ctrl + O</span
+      >
     </section>
+
     <template v-else>
-      <section class="controls">
-        <div v-if="!mini" class="track">
-          <strong :title="sheet.title">{{ sheet.title }}</strong>
-          <span :title="sheet.author">作者　{{ sheet.author }}</span>
-          <span :title="sheet.transcribedBy"
-            >谱者　{{ sheet.transcribedBy }}</span
-          >
+      <section
+        class="mx-2 mt-2 grid min-h-0 flex-1 grid-cols-[3fr_2fr] grid-rows-2 gap-2"
+      >
+        <div
+          class="row-span-2 flex flex-col justify-center gap-1 overflow-hidden rounded-md border-2 border-slate-400/70 p-2"
+        >
+          <h1 class="truncate text-center font-bold" :title="sheet.title">
+            {{ sheet.title }}
+          </h1>
+          <p class="truncate text-sm" :title="sheet.author">
+            作者：{{ sheet.author }}
+          </p>
+          <p class="truncate text-sm" :title="sheet.transcribedBy">
+            谱者：{{ sheet.transcribedBy }}
+          </p>
         </div>
-        <button
-          v-if="!mini"
-          @click="chooseScore"
+        <Button
+          variant="outline"
+          class="h-full border-2 border-slate-400!"
           :disabled="picking"
+          @click="chooseScore"
           title="更换琴谱 · Ctrl + O"
         >
           <FolderOpen /> 换谱
-        </button>
-        <button
-          class="play"
+        </Button>
+        <Button
+          :variant="playing ? 'destructive' : 'outline'"
+          class="h-full border-2 border-slate-400!"
           @click="toggle"
           :title="(playing ? '暂停' : '游戏弹奏') + ' · Ctrl + Alt + P'"
         >
           <Pause v-if="playing" /><Play v-else />
-          <span v-if="!mini">{{ playing ? "暂停" : "弹奏" }}</span>
-        </button>
+          <span>{{ playing ? "暂停" : "弹奏" }}</span>
+        </Button>
       </section>
-      <div class="progress">
-        <span v-if="!mini">{{ time(hint < 0 ? pos : hint) }}</span>
-        <div
-          class="timeline"
-          role="slider"
-          tabindex="0"
-          aria-label="曲谱进度"
-          :aria-valuenow="Math.round(pos)"
-          :aria-valuetext="time(pos)"
-          title="拖动调整进度"
-          @keydown.home.prevent="seek(0)"
-          @keydown.end.prevent="seek(d)"
-          :aria-valuemax="d"
-          aria-valuemin="0"
-          @pointerdown.left="pointer"
-          @pointermove="pointer"
-          @pointerup.left="pointer"
-          @pointercancel="pointer"
-          @pointerleave="hint = -1"
+      <div class="mx-2 mb-2 mt-1 flex h-6 items-center gap-2">
+        <span
+          class="w-9 shrink-0 text-right text-[11px] tabular-nums text-muted-foreground"
         >
-          <div class="rail">
-            <div class="fill" :style="{ width: (pos / d) * 100 + '%' }"></div>
-          </div>
-        </div>
-        <span v-if="!mini">{{ time(d) }}</span>
+          {{ time(pos) }}
+        </span>
+        <Slider
+          v-model="sliderValue"
+          :max="d"
+          :step="1"
+          class="flex-1"
+          @pointerdown="beginScrub"
+          @keydown.capture="sliderKey"
+        />
+        <span
+          class="w-9 shrink-0 text-[11px] tabular-nums text-muted-foreground"
+        >
+          {{ time(d) }}
+        </span>
       </div>
     </template>
-    <div v-if="toast" :title="toast" class="notice" role="status">
+
+    <div
+      v-if="toast"
+      class="pointer-events-none absolute inset-x-2 bottom-2 grid min-h-9 place-items-center rounded-md border border-border bg-card/95 px-2 text-center text-[11px]"
+      role="status"
+    >
       {{ toast }}
     </div>
-    <div v-if="drag" class="drop">松开以导入琴谱</div>
+    <div
+      v-if="drag"
+      class="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-md border-2 border-dashed border-slate-400 bg-background/90 text-sm"
+    >
+      松开以导入琴谱
+    </div>
   </main>
 </template>
