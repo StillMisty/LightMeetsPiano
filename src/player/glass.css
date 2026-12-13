@@ -30,11 +30,9 @@ main {
   gap: 4px;
 }
 header,
-footer,
 button,
 .name,
-.meta,
-.pulse,
+.progress,
 .info div {
   display: flex;
   align-items: center;
@@ -56,7 +54,7 @@ header {
   pointer-events: none;
 }
 .name b,
-.name span,
+.track > *,
 .info div,
 .info strong {
   white-space: nowrap;
@@ -66,12 +64,6 @@ header {
 .name b {
   font-size: 13px;
   font-weight: 600;
-}
-.name span {
-  font-size: 11px;
-  color: #ffffffbf;
-  max-width: 42%;
-  flex-shrink: 0;
 }
 button {
   justify-content: center;
@@ -148,87 +140,89 @@ button svg {
   background: #ffffff0d;
   color: white;
 }
-.timeline {
+
+.speed {
+  min-width: 42px;
+  font-variant-numeric: tabular-nums;
+}
+.controls {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  grid-template-rows: 1fr 1fr;
+  gap: 7px;
   flex: 1;
   min-height: 0;
-  border: var(--edge);
-  background: #0001;
+}
+.track,
+.controls button {
+  border: 1px solid #ffffff45;
   border-radius: 6px;
-  padding: 4px 6px;
-  cursor: crosshair;
-  touch-action: none;
 }
-.timeline svg {
-  display: block;
-  width: 100%;
+.track {
+  grid-row: span 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  background: #0001;
+  padding: 0 11px;
+}
+.track strong {
+  font-size: 14px;
+  text-align: center;
+  margin-bottom: 2px;
+}
+.track span {
+  color: #ffffffd9;
+  font-size: 12px;
+}
+.controls button {
   height: 100%;
-  overflow: visible;
-}
-.meta {
-  height: 23px;
-  justify-content: space-between;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-.meta button {
-  color: var(--ice);
-  height: 23px;
-}
-.meta em {
-  background: currentColor;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-}
-.time i {
-  font-style: normal;
-  opacity: 0.55;
-  margin: 0 1px;
-}
-.pulse {
-  gap: 3px;
-  color: #ffffffe0;
-}
-.pulse i {
-  width: 3px;
-  height: 5px;
-  background: currentColor;
-  opacity: 0.4;
-  border-radius: 2px;
-}
-.pulse i:first-child {
-  margin-left: 3px;
-}
-.pulse i.on {
-  height: 12px;
-  opacity: 1;
-  color: var(--ice);
-}
-footer {
-  justify-content: space-between;
-  gap: 2px;
-}
-footer button {
-  height: 32px;
-  min-width: 30px;
-}
-.speed {
-  font-variant-numeric: tabular-nums;
-  min-width: 41px;
-}
-footer button:first-child:not(.play) {
-  width: 65px;
-  justify-content: flex-start;
+  gap: 8px;
+  font-size: 13px;
 }
 .play {
-  width: 48px;
-  border: 1px solid #ffffff60;
-  background: #ffffff17;
+  background: #ffffff16;
 }
 .play svg {
   fill: currentColor;
-  width: 17px;
-  height: 17px;
+}
+.progress {
+  gap: 10px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  height: 21px;
+}
+.timeline {
+  flex: 1;
+  cursor: pointer;
+  touch-action: none;
+  display: flex;
+  align-items: center;
+  height: 100%;
+}
+.rail {
+  width: 100%;
+  height: 4px;
+  background: #ffffff40;
+  border-radius: 3px;
+}
+.fill {
+  position: relative;
+  background: white;
+  border-radius: 3px;
+  height: 100%;
+}
+.fill::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translate(50%, -50%);
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: white;
 }
 .drop,
 .notice {
@@ -271,21 +265,26 @@ footer button:first-child:not(.play) {
 .mini .name b {
   font-size: 11px;
 }
-.mini .name span {
-  display: none;
-}
-.mini .timeline {
+
+.mini .progress {
   grid-column: 1;
   grid-row: 1;
   align-self: end;
-  height: 20px;
-  padding: 0;
-  border: 0;
-  background: none;
+  height: 17px;
+  padding: 0 4px;
 }
-.mini footer {
+.mini .rail {
+  height: 3px;
+}
+.mini .fill::after {
+  width: 7px;
+  height: 7px;
+}
+.mini .controls {
+  display: flex;
   grid-column: 2;
   grid-row: 1;
+  align-items: center;
 }
 .mini .play {
   width: 33px;
