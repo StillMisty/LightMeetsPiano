@@ -9,6 +9,12 @@ const host = process.env.TAURI_DEV_HOST;
 export default defineConfig(async () => ({
   plugins: [vue(), tailwindcss()],
 
+  define: {
+    "import.meta.env.WINDOWS_PLAYER": process.env.TAURI_ENV_PLATFORM
+      ? process.env.TAURI_ENV_PLATFORM === "windows"
+      : process.platform === "win32",
+  },
+
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

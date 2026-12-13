@@ -1,0 +1,21 @@
+{
+  "app": {
+    "windows": [
+      {
+        "title": "lightmeetspiano",
+        "width": 300,
+        "height": 180,
+        "minWidth": 196,
+        "minHeight": 44,
+        "x": 50,
+        "y": 50,
+        "resizable": false,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "transparent": true,
+        "dragDropEnabled": false,
+        "shadow": false
+      }
+    ]
+  }
+}

@@ -2,16 +2,7 @@ use inputbot::KeybdKey;
 use std::time::Duration;
 use tokio::time::sleep;
 
-#[cfg(target_os = "windows")]
-mod windows;
-
 pub async fn press_key(key: &str) {
-    #[cfg(target_os = "windows")]
-    {
-        // 将窗口置于前台并激活
-        windows::activate_window();
-    }
-
     // 解析按键
     let key = parse_note(key);
     key.press();
