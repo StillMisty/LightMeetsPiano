@@ -1789,7 +1789,6 @@ name = "lightmeetspiano"
 version = "0.1.0"
 dependencies = [
  "inputbot",
- "once_cell",
  "serde",
  "serde_json",
  "tauri",
