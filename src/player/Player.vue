@@ -361,7 +361,7 @@ async function pin() {
   <main
     v-if="mini"
     :class="[
-      'relative grid h-screen w-screen select-none grid-cols-[1fr_34px_52px] items-center gap-1 rounded-md border-2 border-border/70 bg-background/75 p-1 text-foreground',
+      'relative grid h-screen w-screen select-none grid-cols-[1fr_34px_52px] items-stretch gap-1 rounded-md border-2 border-border/70 bg-background/75 p-1.5 text-foreground',
       drag && 'ring-2 ring-slate-400',
     ]"
     @dragenter.prevent="onDragEnter"
@@ -371,7 +371,7 @@ async function pin() {
     @contextmenu.prevent
   >
     <div
-      class="flex min-w-0 flex-col justify-center gap-0.5"
+      class="flex min-w-0 flex-col justify-between gap-0.5 pb-0.5"
       data-tauri-drag-region
     >
       <span
@@ -397,11 +397,11 @@ async function pin() {
     >
       <Pause v-if="playing" /><Play v-else />
     </Button>
-    <div class="flex items-center justify-end gap-0.5">
+    <div class="flex items-stretch justify-end gap-0.5">
       <Button
         variant="ghost"
         size="icon-sm"
-        class="size-6"
+        class="h-full w-6"
         @click="collapse"
         title="展开"
       >
@@ -410,7 +410,7 @@ async function pin() {
       <Button
         variant="ghost"
         size="icon-sm"
-        class="size-6"
+        class="h-full w-6"
         @click="hide"
         title="隐藏到托盘 · Ctrl + Alt + H"
       >
