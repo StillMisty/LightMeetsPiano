@@ -48,6 +48,17 @@ let timer = 0,
   epoch = 0,
   loading = 0;
 let queue = Promise.resolve();
+let swallowToggle = false,
+  swallowTimer = 0;
+
+// Clicking the player while it is playing makes this window take focus, so the
+// transport pauses before the click lands. Swallow that one click instead of
+// letting it restart the playback it just stopped.
+function armSwallow() {
+  swallowToggle = true;
+  clearTimeout(swallowTimer);
+  swallowTimer = window.setTimeout(() => (swallowToggle = false), 800);
+}
 
 function notify(s: string) {
   toast.value = s;
@@ -144,6 +155,7 @@ function start() {
 function toggle() {
   if (picking.value) return;
   if (playing.value) pause();
+  else if (swallowToggle) swallowToggle = false;
   else start();
 }
 function finish() {
@@ -232,8 +244,9 @@ onMounted(async () => {
           pause();
           notify("Windows 拒绝发送按键，已暂停");
         } else if (e.reason === "focus") {
+          armSwallow();
           pause();
-          notify("请切回光遇并松开组合键后再播放");
+          if (!document.hasFocus()) notify("请切回光遇并松开组合键后再播放");
         }
       },
     );
