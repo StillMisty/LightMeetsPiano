@@ -361,7 +361,7 @@ async function pin() {
   <main
     v-if="mini"
     :class="[
-      'relative grid h-screen w-screen select-none grid-cols-[1fr_34px_52px] items-center gap-1 rounded-md border border-border/60 bg-background/75 px-1.5 py-0.5 text-foreground',
+      'relative grid h-screen w-screen select-none grid-cols-[1fr_34px_52px] items-center gap-1 rounded-md border-2 border-border/70 bg-background/75 p-1 text-foreground',
       drag && 'ring-2 ring-slate-400',
     ]"
     @dragenter.prevent="onDragEnter"
@@ -371,17 +371,19 @@ async function pin() {
     @contextmenu.prevent
   >
     <div
-      class="flex min-w-0 flex-col justify-center gap-1 px-1"
+      class="flex min-w-0 flex-col justify-center gap-0.5"
       data-tauri-drag-region
     >
-      <span class="pointer-events-none truncate text-[11px] font-semibold">
+      <span
+        class="pointer-events-none truncate text-[10px] leading-none font-semibold"
+      >
         {{ sheet?.title }}
       </span>
       <Slider
         v-model="sliderValue"
         :max="d"
         :step="1"
-        class="[&_[data-slot=slider-thumb]]:size-2.5 [&_[data-slot=slider-track]]:h-1"
+        class="[&_[data-slot=slider-thumb]]:size-2 [&_[data-slot=slider-track]]:h-0.5"
         @pointerdown="beginScrub"
         @keydown.capture="sliderKey"
       />
@@ -389,7 +391,7 @@ async function pin() {
     <Button
       variant="outline"
       size="icon-sm"
-      class="size-8 justify-self-center"
+      class="size-7 justify-self-center border-2 border-slate-400/70"
       @click="toggle"
       :title="(playing ? '暂停' : '游戏弹奏') + ' · Ctrl + Alt + P'"
     >
@@ -426,7 +428,7 @@ async function pin() {
 
   <main
     v-else
-    class="relative flex h-screen w-screen select-none flex-col overflow-hidden rounded-md border border-border/60 bg-background/75 text-foreground"
+    class="relative flex h-screen w-screen select-none flex-col gap-1 overflow-hidden rounded-md border-2 border-border/70 bg-background/75 p-1 text-foreground"
     @dragenter.prevent="onDragEnter"
     @dragover.prevent
     @dragleave.prevent="onDragLeave"
@@ -446,7 +448,7 @@ async function pin() {
     />
     <header
       data-tauri-drag-region
-      class="flex h-8 shrink-0 items-center gap-0.5 px-1"
+      class="flex h-8 shrink-0 items-center gap-0.5"
     >
       <Button
         variant="ghost"
@@ -527,7 +529,7 @@ async function pin() {
 
     <section
       v-if="detail"
-      class="m-2 flex min-h-0 flex-1 flex-col justify-center gap-1 rounded-md border-2 border-slate-400/70 p-2 text-[13px]"
+      class="flex min-h-0 flex-1 flex-col justify-center gap-1 rounded-md border-2 border-slate-400/70 p-2 text-[13px]"
     >
       <strong class="truncate">{{ sheet?.title || "LightMeetsPiano" }}</strong>
       <p class="text-muted-foreground">
@@ -558,7 +560,7 @@ async function pin() {
 
     <section
       v-else-if="!sheet"
-      class="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-2"
+      class="flex min-h-0 flex-1 flex-col items-center justify-center gap-3"
     >
       <Button
         variant="outline"
@@ -576,7 +578,7 @@ async function pin() {
 
     <template v-else>
       <section
-        class="mx-2 mt-2 grid min-h-0 flex-1 grid-cols-[3fr_2fr] grid-rows-2 gap-2"
+        class="grid min-h-0 flex-1 grid-cols-[3fr_2fr] grid-rows-2 gap-2"
       >
         <div
           class="row-span-2 flex flex-col justify-center gap-1 overflow-hidden rounded-md border-2 border-slate-400/70 p-2"
@@ -610,7 +612,7 @@ async function pin() {
           <span>{{ playing ? "暂停" : "弹奏" }}</span>
         </Button>
       </section>
-      <div class="mx-2 mb-2 mt-1 flex h-6 items-center gap-2">
+      <div class="flex h-6 items-center gap-2">
         <span
           class="w-9 shrink-0 text-right text-[11px] tabular-nums text-muted-foreground"
         >
@@ -634,7 +636,7 @@ async function pin() {
 
     <div
       v-if="toast"
-      class="pointer-events-none absolute inset-x-2 bottom-2 grid min-h-9 place-items-center rounded-md border border-border bg-card/95 px-2 text-center text-[11px]"
+      class="pointer-events-none absolute inset-x-1 bottom-1 grid min-h-9 place-items-center rounded-md border border-border bg-card/95 px-2 text-center text-[11px]"
       role="status"
     >
       {{ toast }}
