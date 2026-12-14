@@ -419,7 +419,7 @@ async function pin() {
     />
     <header
       data-tauri-drag-region
-      class="flex h-8 shrink-0 items-center gap-0.5 border-b border-gray-600 px-1"
+      class="flex h-8 shrink-0 items-center gap-0.5 px-1"
     >
       <Button
         variant="ghost"
