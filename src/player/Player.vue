@@ -50,6 +50,31 @@ let timer = 0,
 let queue = Promise.resolve();
 let swallowToggle = false,
   swallowTimer = 0;
+let dragDepth = 0,
+  dragTimer = 0;
+
+// dragleave also fires when the pointer crosses child elements, which used to
+// make the drop overlay flicker. Track nesting and debounce the hide instead.
+function onDragEnter(e: DragEvent) {
+  if (!e.dataTransfer?.types.includes("Files")) return;
+  dragDepth++;
+  clearTimeout(dragTimer);
+  drag.value = true;
+}
+function onDragLeave() {
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (dragDepth > 0) return;
+  clearTimeout(dragTimer);
+  dragTimer = window.setTimeout(() => {
+    if (dragDepth === 0) drag.value = false;
+  }, 120);
+}
+function onDrop(e: DragEvent) {
+  dragDepth = 0;
+  clearTimeout(dragTimer);
+  drag.value = false;
+  void load(e.dataTransfer?.files[0]);
+}
 
 // Clicking the player while it is playing makes this window take focus, so the
 // transport pauses before the click lands. Swallow that one click instead of
@@ -339,9 +364,10 @@ async function pin() {
       'relative grid h-screen w-screen select-none grid-cols-[1fr_34px_52px] items-center gap-1 rounded-md border border-border/60 bg-background/75 px-1.5 py-0.5 text-foreground',
       drag && 'ring-2 ring-slate-400',
     ]"
-    @dragover.prevent="drag = true"
-    @dragleave.prevent="drag = false"
-    @drop.prevent="load($event.dataTransfer?.files[0])"
+    @dragenter.prevent="onDragEnter"
+    @dragover.prevent
+    @dragleave.prevent="onDragLeave"
+    @drop.prevent="onDrop"
     @contextmenu.prevent
   >
     <div
@@ -401,9 +427,10 @@ async function pin() {
   <main
     v-else
     class="relative flex h-screen w-screen select-none flex-col overflow-hidden rounded-md border border-border/60 bg-background/75 text-foreground"
-    @dragover.prevent="drag = true"
-    @dragleave.prevent="drag = false"
-    @drop.prevent="load($event.dataTransfer?.files[0])"
+    @dragenter.prevent="onDragEnter"
+    @dragover.prevent
+    @dragleave.prevent="onDragLeave"
+    @drop.prevent="onDrop"
     @contextmenu.prevent
   >
     <input
@@ -613,8 +640,9 @@ async function pin() {
       {{ toast }}
     </div>
     <div
-      v-if="drag"
-      class="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-md border-2 border-dashed border-slate-400 bg-background/90 text-sm"
+      class="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-md border-2 border-dashed border-slate-400 bg-background/90 text-sm transition-opacity duration-150"
+      :class="drag ? 'opacity-100' : 'opacity-0'"
+      :aria-hidden="!drag"
     >
       松开以导入琴谱
     </div>
