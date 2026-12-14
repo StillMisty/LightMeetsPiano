@@ -453,7 +453,7 @@ async function pin() {
         @click="pin"
         :title="pinned ? '取消置顶' : '置顶'"
       >
-        <Pin v-if="pinned" class="fill-current" /><PinOff v-else />
+        <Pin v-if="pinned" /><PinOff v-else />
       </Button>
       <Button
         v-if="sheet"
@@ -477,7 +477,7 @@ async function pin() {
       <Button
         variant="ghost"
         size="icon-sm"
-        class="size-7"
+        class="size-7 hover:bg-destructive hover:text-white dark:hover:bg-destructive"
         @click="close"
         title="退出"
       >
