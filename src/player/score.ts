@@ -7,18 +7,53 @@ export interface Score {
   notes: Pair[];
   duration: number;
 }
+
+// Old Sky Studio builds stored songNotes as a character-shifted JSON string.
+const LEGACY_KEY = "TB,R&Q}-ULFXF7={nU7v?fy#Khr9Mhuu";
+const LEGACY_SIGNATURE = "ztB_kaFeQe/wa8Kq{r_jz!r=P])hQL(f";
+
+function decryptLegacyNotes(encrypted: unknown): unknown[] {
+  if (!Array.isArray(encrypted) || !encrypted.length)
+    throw Error("旧版加密琴谱缺少音符或已损坏");
+  let text = "";
+  for (let i = 0; i < encrypted.length; i++) {
+    const value = encrypted[i];
+    const code =
+      typeof value === "number" && Number.isInteger(value)
+        ? value - LEGACY_KEY.charCodeAt(i % LEGACY_KEY.length) + 100
+        : NaN;
+    if (code < 0 || code > 0xffff) throw Error("旧版加密琴谱缺少音符或已损坏");
+    text += String.fromCharCode(code);
+  }
+  let notes: unknown;
+  try {
+    notes = JSON.parse(text.split(LEGACY_SIGNATURE).join(""));
+  } catch {
+    notes = null;
+  }
+  if (!Array.isArray(notes)) throw Error("旧版加密琴谱缺少音符或已损坏");
+  return notes;
+}
+
 export function readSheet(raw: string): Score {
   const data = JSON.parse(raw.replace(/^\uFEFF/, ""));
   const s = Array.isArray(data) ? data[0] : data;
-  if (!s || s.isEncrypted) throw Error("请选择未加密的 TXT 谱");
+  if (!s || typeof s !== "object")
+    throw Error("请选择有效的 Sky Studio TXT 谱");
+  let songNotes: unknown = s.songNotes;
+  if (s.isEncrypted) {
+    if (s.keyVersion !== undefined && s.keyVersion !== 1)
+      throw Error("不支持该加密版本的琴谱，请选择未加密的 TXT 谱");
+    songNotes = decryptLegacyNotes(songNotes);
+  }
   if (
-    !Array.isArray(s.songNotes) ||
-    !s.songNotes.length ||
-    s.songNotes.length > 60000
+    !Array.isArray(songNotes) ||
+    !songNotes.length ||
+    songNotes.length > 60000
   )
     throw Error("琴谱需含 1 至 60000 个音符");
-  const notes: Pair[] = s.songNotes
-    .map((n: any, i: number) => {
+  const notes: Pair[] = songNotes
+    .map((n: any, i: number): Pair => {
       const key =
         typeof n?.key === "string" && /^(?:\d+)?Key([0-9]|1[0-4])$/.exec(n.key);
       if (!key || !Number.isFinite(n.time) || n.time < 0 || n.time > 3599000)
