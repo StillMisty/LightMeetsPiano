@@ -1,4 +1,4 @@
-use crate::{picker, transport};
+use crate::{guide, picker, transport};
 use tauri::{
     AppHandle, Emitter, Manager,
     menu::{Menu, MenuItem},
@@ -36,7 +36,7 @@ fn shortcuts(app: AppHandle) {
             if msg.wParam == 1 {
                 show(&app, true)
             } else {
-                let _ = app.emit("toggle-play", ());
+                let _ = app.emit_to("main", "toggle-play", ());
             }
         }
     });
@@ -59,7 +59,7 @@ pub fn run() {
                     "restore" => show(app, false),
                     "stop" => {
                         app.state::<transport::Player>().stop();
-                        let _ = app.emit("halt", ());
+                        let _ = app.emit_to("main", "halt", ());
                     }
                     "quit" => app.exit(0),
                     _ => {}
@@ -80,19 +80,30 @@ pub fn run() {
             shortcuts(app.handle().clone());
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(guide::guard_perform(tauri::generate_handler![
             transport::perform,
             transport::silence,
-            picker::select_score
-        ])
+            picker::select_score,
+            guide::guide_open,
+            guide::guide_focus,
+            guide::guide_detect,
+            guide::guide_close
+        ]))
         .build(tauri::generate_context!())
         .expect("启动失败");
-    app.run(|app, event| {
-        if matches!(
-            event,
-            tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
-        ) {
+    app.run(|app, event| match event {
+        tauri::RunEvent::WindowEvent {
+            label,
+            event: tauri::WindowEvent::Destroyed,
+            ..
+        } if label == "main" => {
+            guide::shutdown(app);
             app.state::<transport::Player>().stop();
         }
+        tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit => {
+            guide::shutdown(app);
+            app.state::<transport::Player>().stop();
+        }
+        _ => {}
     });
 }

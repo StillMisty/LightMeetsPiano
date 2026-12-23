@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "guide-events",
+  "description": "The transparent practice overlay only exchanges timeline and layout events with the controller.",
+  "windows": ["guide"],
+  "permissions": ["core:event:default"]
+}

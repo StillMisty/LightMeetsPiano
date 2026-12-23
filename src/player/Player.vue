@@ -2,6 +2,7 @@
 import { decodeFile, time, type Score } from "./score";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
+import Practice from "@/practice/Practice.vue";
 import {
   ChevronLeft,
   FolderOpen,
@@ -10,6 +11,7 @@ import {
   Minimize2,
   Minus,
   Pause,
+  Piano,
   Pin,
   PinOff,
   Play,
@@ -42,11 +44,14 @@ const playing = ref(false),
   detail = ref(false);
 const d = computed(() => sheet.value?.duration || 1);
 const sent = ref(0);
+const practice = ref(false),
+  switching = ref(false),
+  practiceView = ref<{ pause: () => void; toggle: () => void }>();
+const playerInactive = computed(() => practice.value || switching.value);
 let timer = 0,
   gen = 0,
   base = 0,
-  epoch = 0,
-  loading = 0;
+  epoch = 0;
 let queue = Promise.resolve();
 let swallowToggle = false,
   swallowTimer = 0;
@@ -103,49 +108,68 @@ function pause() {
   playing.value = false;
 }
 const picking = ref(false);
+async function pickFile() {
+  const bytes = await invoke<ArrayBuffer>("select_score");
+  // A zero-length native response is a user cancellation.
+  return bytes.byteLength ? new File([bytes], "score.txt") : undefined;
+}
 async function chooseScore() {
-  if (picking.value) return;
-  pause();
+  if (picking.value || switching.value) return;
   if (!native) {
     fileInput.value?.click();
     return;
   }
+  await changeScore(async () => {
+    await queue;
+    const file = await pickFile();
+    if (file) return decodeFile(file);
+  });
+}
+function acceptScore(parsed: Score) {
+  sheet.value = parsed;
+  sent.value = 0;
+  pos.value = 0;
+  detail.value = false;
+  toast.value = "";
+}
+function load(file?: File) {
+  drag.value = false;
+  if (!file) return;
+  return changeScore(async () => {
+    if (!/\.(txt|json)$/i.test(file.name))
+      throw Error("请选择 TXT 或 JSON 琴谱");
+    return decodeFile(file);
+  });
+}
+function pauseBoth() {
+  scrubbing = resume = false;
+  if (practice.value) practiceView.value?.pause();
+  else pause();
+}
+async function changeScore(read: () => Promise<Score | undefined>) {
+  if (picking.value || switching.value) return;
   picking.value = true;
+  pauseBoth();
   toast.value = "";
   try {
-    await queue;
-    const bytes = await invoke<ArrayBuffer>("select_score");
-    // A zero-length native response is a user cancellation.
-    if (bytes.byteLength > 0) await load(new File([bytes], "score.txt"));
+    const parsed = await read();
+    if (!parsed) return;
+    acceptScore(parsed);
   } catch (e) {
-    notify(typeof e === "string" ? e : "无法打开琴谱，请重新选择");
+    notify(
+      e instanceof SyntaxError
+        ? "无法读取，请选择 Sky Studio TXT / JSON"
+        : e instanceof Error
+          ? e.message
+          : String(e),
+    );
+    return;
   } finally {
     picking.value = false;
   }
 }
-async function load(file?: File) {
-  drag.value = false;
-  if (!file) return;
-  const ticket = ++loading;
-  pause();
-  try {
-    const parsed = await decodeFile(file);
-    if (ticket !== loading) return;
-    pause();
-    sheet.value = parsed;
-    sent.value = 0;
-    pos.value = 0;
-    detail.value = false;
-    toast.value = "";
-  } catch (e) {
-    notify(
-      e instanceof SyntaxError
-        ? "无法读取，请选择 SkyStudio TXT"
-        : String((e as Error).message),
-    );
-  }
-}
 function start() {
+  if (playerInactive.value || picking.value) return;
   if (!sheet.value) {
     void chooseScore();
     return;
@@ -178,7 +202,7 @@ function start() {
   });
 }
 function toggle() {
-  if (picking.value) return;
+  if (picking.value || playerInactive.value) return;
   if (playing.value) pause();
   else if (swallowToggle) swallowToggle = false;
   else start();
@@ -247,6 +271,45 @@ function sliderKey(e: KeyboardEvent) {
   seek(target);
 }
 
+async function enterPractice() {
+  if (picking.value || playerInactive.value) return;
+  if (!native) return notify("跟练需要 Windows 版和光遇游戏窗口");
+  if (!sheet.value) await chooseScore();
+  if (!sheet.value || playerInactive.value) return;
+  switching.value = true;
+  scrubbing = resume = false;
+  toast.value = "";
+  gen++;
+  playing.value = false;
+  try {
+    await queue;
+    await invoke("silence");
+    if (!pinned.value) await win?.setAlwaysOnTop(true);
+    practice.value = true;
+  } catch (error) {
+    notify(String(error));
+  } finally {
+    switching.value = false;
+  }
+}
+async function exitPractice(reason?: string) {
+  if (switching.value) return;
+  switching.value = true;
+  practiceView.value?.pause();
+  try {
+    await invoke("guide_close");
+    if (mini.value) await collapse();
+    if (!pinned.value) await win?.setAlwaysOnTop(false);
+    practice.value = false;
+    if (reason) notify(reason);
+  } catch (error) {
+    notify(String(error));
+    practice.value = false;
+  } finally {
+    switching.value = false;
+  }
+}
+
 onMounted(async () => {
   window.addEventListener("pointerup", endScrub);
   window.addEventListener("pointercancel", endScrub);
@@ -276,21 +339,24 @@ onMounted(async () => {
       },
     );
     await listen("toggle-play", () => {
-      if (sheet.value) toggle();
+      if (picking.value) return;
+      if (practice.value) practiceView.value?.toggle();
+      else if (sheet.value) toggle();
     });
     await listen("halt", () => {
+      if (playerInactive.value) return practiceView.value?.pause();
       pause();
       pos.value = 0;
     });
   }
   window.addEventListener("keydown", (e) => {
-    if (e.repeat || picking.value || e.altKey) return;
+    if (e.repeat || picking.value || switching.value || e.altKey) return;
     if (e.ctrlKey && e.code === "KeyO") {
       e.preventDefault();
       void chooseScore();
       return;
     }
-    if (e.ctrlKey) return;
+    if (practice.value || e.ctrlKey) return;
     const el = e.target instanceof HTMLElement ? e.target : null;
     if (el?.closest('[data-slot="slider"]')) return;
     if (e.key === "Escape") {
@@ -347,6 +413,7 @@ async function hide() {
   if (win) await win.hide();
 }
 async function close() {
+  if (practice.value) await exitPractice();
   pause();
   await queue;
   await win?.close();
@@ -358,8 +425,32 @@ async function pin() {
 </script>
 
 <template>
+  <input
+    v-if="!native"
+    ref="fileInput"
+    type="file"
+    hidden
+    accept=".txt,.json"
+    @change="
+      load(($event.target as HTMLInputElement).files?.[0]);
+      ($event.target as HTMLInputElement).value = '';
+    "
+  />
+  <Practice
+    v-if="practice && sheet"
+    ref="practiceView"
+    :score="sheet"
+    :mini="mini"
+    :busy="picking"
+    @choose="chooseScore"
+    @dropped="load"
+    @exit="exitPractice"
+    @collapse="collapse"
+    @hide="hide"
+    @close="close"
+  />
   <main
-    v-if="mini"
+    v-else-if="mini"
     :class="[
       'relative grid h-screen w-screen select-none grid-cols-[1fr_34px_52px] items-stretch gap-1 rounded-md border-2 border-border/70 bg-background/75 p-1.5 text-foreground',
       drag && 'ring-2 ring-slate-400',
@@ -428,6 +519,7 @@ async function pin() {
 
   <main
     v-else
+    :inert="switching"
     class="relative flex h-screen w-screen select-none flex-col gap-1 overflow-hidden rounded-md border-2 border-border/70 bg-background/75 p-1 text-foreground"
     @dragenter.prevent="onDragEnter"
     @dragover.prevent
@@ -435,17 +527,6 @@ async function pin() {
     @drop.prevent="onDrop"
     @contextmenu.prevent
   >
-    <input
-      v-if="!native"
-      ref="fileInput"
-      type="file"
-      hidden
-      accept=".txt,.json"
-      @change="
-        load(($event.target as HTMLInputElement).files?.[0]);
-        ($event.target as HTMLInputElement).value = '';
-      "
-    />
     <header
       data-tauri-drag-region
       class="flex h-8 shrink-0 items-center gap-0.5"
@@ -488,6 +569,17 @@ async function pin() {
           {{ detail ? "曲目信息及快捷键" : "LightMeetsPiano" }}
         </span>
       </div>
+      <Button
+        v-if="!detail"
+        variant="secondary"
+        size="xs"
+        class="h-7"
+        :disabled="picking || switching"
+        title="打开跟练提示，不发送按键"
+        @click="enterPractice"
+      >
+        <Piano />跟练
+      </Button>
       <Button
         variant="ghost"
         size="icon-sm"
@@ -635,13 +727,6 @@ async function pin() {
     </template>
 
     <div
-      v-if="toast"
-      class="pointer-events-none absolute inset-x-1 bottom-1 grid min-h-9 place-items-center rounded-md border border-border bg-card/95 px-2 text-center text-[11px]"
-      role="status"
-    >
-      {{ toast }}
-    </div>
-    <div
       class="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-md border-2 border-dashed border-slate-400 bg-background/90 text-sm transition-opacity duration-150"
       :class="drag ? 'opacity-100' : 'opacity-0'"
       :aria-hidden="!drag"
@@ -649,4 +734,11 @@ async function pin() {
       松开以导入琴谱
     </div>
   </main>
+  <div
+    v-if="toast && (!mini || practice)"
+    class="pointer-events-none fixed inset-x-1 bottom-1 z-20 grid min-h-9 place-items-center rounded-lg border border-border bg-card/95 px-2 text-center text-[11px] text-foreground"
+    role="status"
+  >
+    {{ toast }}
+  </div>
 </template>

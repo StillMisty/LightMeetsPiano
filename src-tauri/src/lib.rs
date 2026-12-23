@@ -1,4 +1,8 @@
 #[cfg(windows)]
+mod detect;
+#[cfg(windows)]
+mod guide;
+#[cfg(windows)]
 mod picker;
 #[cfg(windows)]
 mod player;
