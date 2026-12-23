@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import {
   ChevronLeft,
   FolderOpen,
+  ListMusic,
   Maximize2,
   Minimize2,
   Minus,
@@ -31,11 +32,13 @@ const props = defineProps<{
   score: Score;
   mini: boolean;
   busy: boolean;
+  libraryOpen: boolean;
 }>();
 const emit = defineEmits<{
   exit: [reason?: string];
   choose: [];
   dropped: [file: File];
+  library: [];
   collapse: [];
   hide: [];
   close: [];
@@ -121,7 +124,7 @@ function startIfLocated() {
   );
 }
 async function toggle() {
-  if (props.busy || disposed) return;
+  if (props.busy || props.libraryOpen || disposed) return;
   if (active.value) return pause();
   queued.value = true;
   if (!ready) return;
@@ -245,7 +248,7 @@ watch(
   },
 );
 function shortcut(e: KeyboardEvent) {
-  if (e.repeat || e.altKey || props.busy) return;
+  if (e.repeat || e.altKey || props.busy || props.libraryOpen) return;
   if (e.ctrlKey) return;
   if (e.key === "Escape") return pause();
   if (e.code === "Space" && !(e.target instanceof HTMLButtonElement)) {
@@ -438,6 +441,14 @@ onBeforeUnmount(() => {
         >
           <FolderOpen />
         </Button>
+        <Button
+          size="icon"
+          variant="ghost"
+          title="歌单 · Ctrl + L"
+          :disabled="busy"
+          @click="emit('library')"
+          ><ListMusic
+        /></Button>
         <Button
           size="sm"
           variant="secondary"

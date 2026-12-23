@@ -1,4 +1,12 @@
 <script setup lang="ts">
+import LibraryPanel from "./LibraryPanel.vue";
+import {
+  listScores,
+  readScore,
+  rememberScore,
+  removeScore,
+  type LibraryItem,
+} from "./library";
 import { decodeFile, time, type Score } from "./score";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
@@ -7,6 +15,7 @@ import {
   ChevronLeft,
   FolderOpen,
   Info,
+  ListMusic,
   Maximize2,
   Minimize2,
   Minus,
@@ -27,7 +36,7 @@ import {
   LogicalSize,
   PhysicalPosition,
 } from "@tauri-apps/api/window";
-import { computed, onMounted, ref, shallowRef } from "vue";
+import { computed, nextTick, onMounted, ref, shallowRef } from "vue";
 
 const native = isTauri(),
   win = native ? getCurrentWindow() : null;
@@ -48,6 +57,10 @@ const practice = ref(false),
   switching = ref(false),
   practiceView = ref<{ pause: () => void; toggle: () => void }>();
 const playerInactive = computed(() => practice.value || switching.value);
+const libraryOpen = ref(false),
+  entries = shallowRef<LibraryItem[]>([]),
+  currentId = ref("");
+let saving = Promise.resolve();
 let timer = 0,
   gen = 0,
   base = 0,
@@ -125,8 +138,9 @@ async function chooseScore() {
     if (file) return decodeFile(file);
   });
 }
-function acceptScore(parsed: Score) {
+function acceptScore(parsed: Score, id = "") {
   sheet.value = parsed;
+  currentId.value = id;
   sent.value = 0;
   pos.value = 0;
   detail.value = false;
@@ -146,15 +160,31 @@ function pauseBoth() {
   if (practice.value) practiceView.value?.pause();
   else pause();
 }
-async function changeScore(read: () => Promise<Score | undefined>) {
+async function changeScore(
+  read: () => Promise<Score | undefined>,
+  play = false,
+) {
   if (picking.value || switching.value) return;
   picking.value = true;
+  const inPractice = practice.value;
   pauseBoth();
   toast.value = "";
   try {
     const parsed = await read();
     if (!parsed) return;
+    libraryOpen.value = false;
     acceptScore(parsed);
+    saving = rememberScore(parsed)
+      .then((item) => {
+        entries.value = [
+          item,
+          ...entries.value.filter((s) => s.id !== item.id),
+        ];
+        if (sheet.value === parsed) currentId.value = item.id;
+      })
+      .catch(() => {
+        if (sheet.value === parsed) notify("琴谱已载入，但未能保存到本机歌单");
+      });
   } catch (e) {
     notify(
       e instanceof SyntaxError
@@ -167,9 +197,60 @@ async function changeScore(read: () => Promise<Score | undefined>) {
   } finally {
     picking.value = false;
   }
+  // The practice view needs the new score and clock before a deliberate start.
+  if (play) {
+    await nextTick();
+    if (inPractice !== practice.value || switching.value) return;
+    if (inPractice) practiceView.value?.toggle();
+    else start();
+  }
+}
+async function restoreLibrary() {
+  try {
+    entries.value = await listScores();
+    for (const item of entries.value) {
+      if (sheet.value || picking.value) return;
+      const score = await readScore(item.id).catch(() => undefined);
+      if (sheet.value || picking.value) return;
+      if (score) {
+        acceptScore(score, item.id);
+        return;
+      }
+    }
+  } catch {
+    notify("无法读取本机歌单，仍可手动导入");
+  }
+}
+async function openLibrary() {
+  if (picking.value || switching.value) return;
+  pauseBoth();
+  toast.value = "";
+  detail.value = false;
+  if (mini.value) await collapse();
+  libraryOpen.value = true;
+}
+function selectItem(item: LibraryItem, play: boolean) {
+  return changeScore(async () => {
+    const score = await readScore(item.id);
+    if (!score) throw Error("未找到这份琴谱，请重新导入");
+    return score;
+  }, play);
+}
+async function removeItem(item: LibraryItem) {
+  if (picking.value) return;
+  picking.value = true;
+  try {
+    await removeScore(item.id);
+    entries.value = entries.value.filter((s) => s.id !== item.id);
+    if (currentId.value === item.id) currentId.value = "";
+  } catch {
+    notify("移除失败，请重试");
+  } finally {
+    picking.value = false;
+  }
 }
 function start() {
-  if (playerInactive.value || picking.value) return;
+  if (playerInactive.value || libraryOpen.value || picking.value) return;
   if (!sheet.value) {
     void chooseScore();
     return;
@@ -311,6 +392,7 @@ async function exitPractice(reason?: string) {
 }
 
 onMounted(async () => {
+  void restoreLibrary();
   window.addEventListener("pointerup", endScrub);
   window.addEventListener("pointercancel", endScrub);
   if (native) {
@@ -339,7 +421,7 @@ onMounted(async () => {
       },
     );
     await listen("toggle-play", () => {
-      if (picking.value) return;
+      if (libraryOpen.value || picking.value) return;
       if (practice.value) practiceView.value?.toggle();
       else if (sheet.value) toggle();
     });
@@ -351,12 +433,18 @@ onMounted(async () => {
   }
   window.addEventListener("keydown", (e) => {
     if (e.repeat || picking.value || switching.value || e.altKey) return;
+    if (e.ctrlKey && e.code === "KeyL") {
+      e.preventDefault();
+      if (libraryOpen.value) libraryOpen.value = false;
+      else void openLibrary();
+      return;
+    }
     if (e.ctrlKey && e.code === "KeyO") {
       e.preventDefault();
       void chooseScore();
       return;
     }
-    if (practice.value || e.ctrlKey) return;
+    if (libraryOpen.value || practice.value || e.ctrlKey) return;
     const el = e.target instanceof HTMLElement ? e.target : null;
     if (el?.closest('[data-slot="slider"]')) return;
     if (e.key === "Escape") {
@@ -415,7 +503,7 @@ async function hide() {
 async function close() {
   if (practice.value) await exitPractice();
   pause();
-  await queue;
+  await Promise.all([queue, saving]);
   await win?.close();
 }
 async function pin() {
@@ -436,21 +524,36 @@ async function pin() {
       ($event.target as HTMLInputElement).value = '';
     "
   />
+  <LibraryPanel
+    v-if="libraryOpen"
+    :entries="entries"
+    :current-id="currentId"
+    :practice="practice"
+    :busy="picking"
+    @back="libraryOpen = false"
+    @select="selectItem"
+    @remove="removeItem"
+    @choose="chooseScore"
+    @dropped="load"
+  />
   <Practice
     v-if="practice && sheet"
+    v-show="!libraryOpen"
     ref="practiceView"
     :score="sheet"
     :mini="mini"
     :busy="picking"
+    :library-open="libraryOpen"
     @choose="chooseScore"
     @dropped="load"
+    @library="openLibrary"
     @exit="exitPractice"
     @collapse="collapse"
     @hide="hide"
     @close="close"
   />
   <main
-    v-else-if="mini"
+    v-else-if="mini && !libraryOpen"
     :class="[
       'relative grid h-screen w-screen select-none grid-cols-[1fr_34px_52px] items-stretch gap-1 rounded-md border-2 border-border/70 bg-background/75 p-1.5 text-foreground',
       drag && 'ring-2 ring-slate-400',
@@ -518,9 +621,9 @@ async function pin() {
   </main>
 
   <main
-    v-else
+    v-else-if="!libraryOpen"
     :inert="switching"
-    class="relative flex h-screen w-screen select-none flex-col gap-1 overflow-hidden rounded-md border-2 border-border/70 bg-background/75 p-1 text-foreground"
+    class="relative flex h-screen w-screen select-none flex-col gap-1 overflow-hidden rounded-[17px] border border-white/15 bg-[#0b1221]/75 px-[7px] py-1.5 text-foreground"
     @dragenter.prevent="onDragEnter"
     @dragover.prevent
     @dragleave.prevent="onDragLeave"
@@ -621,7 +724,7 @@ async function pin() {
 
     <section
       v-if="detail"
-      class="flex min-h-0 flex-1 flex-col justify-center gap-1 rounded-md border-2 border-slate-400/70 p-2 text-[13px]"
+      class="flex min-h-0 flex-1 flex-col justify-center gap-1 rounded-[11px] bg-white/6 p-2 text-[13px]"
     >
       <strong class="truncate">{{ sheet?.title || "LightMeetsPiano" }}</strong>
       <p class="text-muted-foreground">
@@ -654,15 +757,25 @@ async function pin() {
       v-else-if="!sheet"
       class="flex min-h-0 flex-1 flex-col items-center justify-center gap-3"
     >
-      <Button
-        variant="outline"
-        class="h-9 border-2 border-slate-400! px-4"
-        :disabled="picking"
-        @click="chooseScore"
-        title="打开琴谱 · Ctrl + O"
-      >
-        <FolderOpen />打开琴谱
-      </Button>
+      <div class="flex items-center gap-1.5">
+        <Button
+          variant="outline"
+          class="h-9 border-slate-400/60! px-4"
+          :disabled="picking"
+          @click="chooseScore"
+          title="打开琴谱 · Ctrl + O"
+        >
+          <FolderOpen />打开琴谱
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          title="歌单 · Ctrl + L"
+          :disabled="picking"
+          @click="openLibrary"
+          ><ListMusic
+        /></Button>
+      </div>
       <span class="text-xs text-muted-foreground"
         >拖入 TXT / JSON 琴谱，或按 Ctrl + O</span
       >
@@ -673,34 +786,53 @@ async function pin() {
         class="grid min-h-0 flex-1 grid-cols-[3fr_2fr] grid-rows-2 gap-2"
       >
         <div
-          class="row-span-2 flex flex-col justify-center gap-1 overflow-hidden rounded-md border-2 border-slate-400/70 p-2"
+          class="row-span-2 flex flex-col justify-center gap-1 overflow-hidden pl-2"
         >
-          <h1 class="truncate text-center font-bold" :title="sheet.title">
+          <h1 class="mb-1 truncate font-semibold" :title="sheet.title">
             {{ sheet.title }}
           </h1>
-          <p class="truncate text-sm" :title="sheet.author">
-            作者：{{ sheet.author }}
+          <p class="truncate text-xs text-slate-300" :title="sheet.author">
+            作者　{{ sheet.author }}
           </p>
-          <p class="truncate text-sm" :title="sheet.transcribedBy">
-            谱者：{{ sheet.transcribedBy }}
+          <p
+            class="truncate text-xs text-slate-300"
+            :title="sheet.transcribedBy"
+          >
+            谱者　{{ sheet.transcribedBy }}
           </p>
         </div>
-        <Button
-          variant="outline"
-          class="h-full border-2 border-slate-400!"
-          :disabled="picking"
-          @click="chooseScore"
-          title="更换琴谱 · Ctrl + O"
+        <div
+          class="flex items-center overflow-hidden rounded-[11px] bg-white/8"
         >
-          <FolderOpen /> 换谱
-        </Button>
+          <Button
+            variant="ghost"
+            class="h-full flex-1 gap-1.5 px-1!"
+            title="歌单 · Ctrl + L"
+            :disabled="picking"
+            @click="openLibrary"
+            ><ListMusic /> 歌单</Button
+          >
+          <span class="h-4 w-px bg-white/15"></span>
+          <Button
+            variant="ghost"
+            size="icon"
+            class="h-full"
+            :disabled="picking"
+            @click="chooseScore"
+            title="更换琴谱 · Ctrl + O"
+            ><FolderOpen
+          /></Button>
+        </div>
         <Button
-          :variant="playing ? 'destructive' : 'outline'"
-          class="h-full border-2 border-slate-400!"
+          variant="ghost"
+          class="h-full rounded-[11px] bg-white/15 hover:bg-white/22 dark:hover:bg-white/22"
           @click="toggle"
           :title="(playing ? '暂停' : '游戏弹奏') + ' · Ctrl + Alt + P'"
         >
-          <Pause v-if="playing" /><Play v-else />
+          <Pause v-if="playing" fill="currentColor" /><Play
+            v-else
+            fill="currentColor"
+          />
           <span>{{ playing ? "暂停" : "弹奏" }}</span>
         </Button>
       </section>
